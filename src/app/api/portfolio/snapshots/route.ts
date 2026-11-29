@@ -3,6 +3,7 @@ import { corsPreflightResponse, jsonResponse, requireAuth, serverErrorResponse }
 import { summarizePortfolio } from "@/lib/portfolio-math";
 import { getPortfolio } from "@/lib/portfolio-service";
 import { prisma } from "@/lib/prisma";
+import { fetchLatestMarks } from "@/lib/quotes";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -34,7 +35,8 @@ export async function POST(request: Request) {
   if (authError) return authError;
   try {
     const portfolio = await getPortfolio();
-    const summary = summarizePortfolio(portfolio);
+    const marks = await fetchLatestMarks(portfolio.positions.map((p) => p.symbol));
+    const summary = summarizePortfolio(portfolio, marks);
     const row = await prisma.portfolioSnapshot.create({
       data: {
         nav: summary.nav,

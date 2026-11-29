@@ -20,18 +20,23 @@ export async function getPortfolio() {
   return toBrokerPortfolio(rows);
 }
 
-export async function getPosition(symbol: string) {
-  const sym = normalizeSymbol(symbol);
-  const row = await prisma.position.findUnique({
-    where: { symbol: sym },
-    include: positionInclude,
-  });
+export async function getPosition(idOrSymbol: string) {
+  const row = await findPosition(idOrSymbol, true);
   if (!row) return null;
   return mapPosition(row);
 }
 
 export async function savePortfolio(portfolio: BrokerPortfolioJson) {
   const positions = fromBrokerPortfolio(portfolio);
+  const activeSymbols = new Set<string>();
+  for (const pos of positions) {
+    if (!pos.isArchived) {
+      if (activeSymbols.has(pos.symbol)) {
+        throw new Error(`Duplicate active position for symbol ${pos.symbol}`);
+      }
+      activeSymbols.add(pos.symbol);
+    }
+  }
   console.log(JSON.stringify({ level: "info", msg: "portfolio-import-start", count: positions.length }));
 
   try {
@@ -45,27 +50,7 @@ export async function savePortfolio(portfolio: BrokerPortfolioJson) {
 
         for (const position of positions) {
           await tx.position.create({
-            data: {
-              symbol: position.symbol,
-              sector: position.sector,
-              status: position.status,
-              stopLoss: position.stopLoss,
-              stopLossMode: position.stopLossMode,
-              stopLossInput: position.stopLossInput,
-              targetPrice: position.targetPrice,
-              targetPriceMode: position.targetPriceMode,
-              targetPriceInput: position.targetPriceInput,
-              weightPct: position.weightPct,
-              entryLow: position.entryLow,
-              entryHigh: position.entryHigh,
-              recommendationText: position.recommendationText,
-              tags: position.tags,
-              isArchived: position.isArchived,
-              buys: { create: position.buys },
-              sells: { create: position.sells },
-              notes: { create: position.notes },
-              dividends: { create: position.dividends },
-            },
+            data: positionCreateData(position),
           });
         }
       },
@@ -86,6 +71,7 @@ export async function savePortfolio(portfolio: BrokerPortfolioJson) {
 
 function positionCreateData(input: ReturnType<typeof toPositionUpsert>) {
   return {
+    ...(input.id ? { id: input.id } : {}),
     symbol: input.symbol,
     sector: input.sector,
     status: input.status,
@@ -110,6 +96,14 @@ function positionCreateData(input: ReturnType<typeof toPositionUpsert>) {
 
 export async function createPosition(data: BrokerPositionJson) {
   const input = toPositionUpsert(data, data.status === "DaDong");
+  if (!input.isArchived) {
+    const existingActive = await prisma.position.findFirst({
+      where: { symbol: input.symbol, isArchived: false },
+    });
+    if (existingActive) {
+      throw new Error(`Position ${input.symbol} already has an active position`);
+    }
+  }
   const created = await prisma.position.create({
     data: positionCreateData(input),
     include: positionInclude,
@@ -117,12 +111,11 @@ export async function createPosition(data: BrokerPositionJson) {
   return mapPosition(created);
 }
 
-export async function updatePositionFull(symbol: string, data: BrokerPositionJson) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+export async function updatePositionFull(idOrSymbol: string, data: BrokerPositionJson) {
+  const position = await requirePosition(idOrSymbol);
 
-  const input = toPositionUpsert({ ...data, symbol: sym }, data.status === "DaDong" ? true : position.isArchived);
+  const nextArchived = data.status === "DaDong" ? true : position.isArchived;
+  const input = toPositionUpsert({ ...data, symbol: position.symbol }, nextArchived);
 
   // 1 transaction: update position + delete all children + re-create
   const updated = await prisma.$transaction([
@@ -131,7 +124,7 @@ export async function updatePositionFull(symbol: string, data: BrokerPositionJso
     prisma.note.deleteMany({ where: { positionId: position.id } }),
     prisma.dividend.deleteMany({ where: { positionId: position.id } }),
     prisma.position.update({
-      where: { symbol: sym },
+      where: { id: position.id },
       data: {
         sector: input.sector,
         status: input.status,
@@ -159,19 +152,27 @@ export async function updatePositionFull(symbol: string, data: BrokerPositionJso
   return mapPosition(updated[4] as Position & { buys: BuyLot[]; sells: Sell[]; notes: Note[]; dividends: Dividend[] });
 }
 
-export async function deletePosition(symbol: string) {
-  const sym = normalizeSymbol(symbol);
-  await prisma.position.delete({ where: { symbol: sym } });
+export async function deletePosition(idOrSymbol: string) {
+  const position = await requirePosition(idOrSymbol);
+  await prisma.position.delete({ where: { id: position.id } });
 }
 
 export async function archivePosition(
-  symbol: string,
+  idOrSymbol: string,
   isArchived: boolean,
   status?: PositionStatus,
 ) {
-  const sym = normalizeSymbol(symbol);
+  const position = await requirePosition(idOrSymbol);
+  if (!isArchived) {
+    const conflict = await prisma.position.findFirst({
+      where: { symbol: position.symbol, isArchived: false, id: { not: position.id } },
+    });
+    if (conflict) {
+      throw new Error(`Position ${position.symbol} already has an active position`);
+    }
+  }
   const updated = await prisma.position.update({
-    where: { symbol: sym },
+    where: { id: position.id },
     data: {
       isArchived,
       ...(status ? { status } : {}),
@@ -183,10 +184,9 @@ export async function archivePosition(
 
 // ── BuyLot CRUD ──
 
-export async function addLot(symbol: string, data: BrokerLotJson) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+export async function addLot(idOrSymbol: string, data: BrokerLotJson) {
+  const position = await requirePosition(idOrSymbol);
+  const sym = position.symbol;
 
   const created = await prisma.buyLot.create({
     data: {
@@ -240,10 +240,9 @@ export async function deleteLot(symbol: string, lotId: string) {
 
 // ── Sell CRUD ──
 
-export async function addSell(symbol: string, data: BrokerSellJson) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+export async function addSell(idOrSymbol: string, data: BrokerSellJson) {
+  const position = await requirePosition(idOrSymbol);
+  const sym = position.symbol;
 
   const created = await prisma.sell.create({
     data: {
@@ -287,10 +286,9 @@ export async function deleteSell(symbol: string, sellId: string) {
 
 // ── Note CRUD ──
 
-export async function addNote(symbol: string, data: BrokerNoteJson) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+export async function addNote(idOrSymbol: string, data: BrokerNoteJson) {
+  const position = await requirePosition(idOrSymbol);
+  const sym = position.symbol;
 
   const created = await prisma.note.create({
     data: {
@@ -330,10 +328,9 @@ export async function deleteNote(symbol: string, noteId: string) {
 
 // ── Dividend CRUD ──
 
-export async function addDividend(symbol: string, data: BrokerDividendJson) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+export async function addDividend(idOrSymbol: string, data: BrokerDividendJson) {
+  const position = await requirePosition(idOrSymbol);
+  const sym = position.symbol;
 
   const created = await prisma.dividend.create({
     data: {
@@ -373,9 +370,32 @@ export async function deleteDividend(symbol: string, dividendId: string) {
   if (result.count === 0) throw new Error(`Dividend ${dividendId} not found`);
 }
 
-async function requirePosition(symbol: string) {
-  const sym = normalizeSymbol(symbol);
-  const position = await prisma.position.findUnique({ where: { symbol: sym } });
-  if (!position) throw new Error(`Position ${sym} not found`);
+async function findPosition(idOrSymbol: string, includeChildren: true): Promise<(Position & { buys: BuyLot[]; sells: Sell[]; notes: Note[]; dividends: Dividend[] }) | null>;
+async function findPosition(idOrSymbol: string, includeChildren: false): Promise<Position | null>;
+async function findPosition(idOrSymbol: string, includeChildren: boolean) {
+  const include = includeChildren ? positionInclude : undefined;
+  const byId = await prisma.position.findUnique({
+    where: { id: idOrSymbol },
+    include,
+  });
+  if (byId) return byId;
+
+  const sym = normalizeSymbol(idOrSymbol);
+  const active = await prisma.position.findFirst({
+    where: { symbol: sym, isArchived: false },
+    include,
+  });
+  if (active) return active;
+
+  return prisma.position.findFirst({
+    where: { symbol: sym },
+    orderBy: { updatedAt: "desc" },
+    include,
+  });
+}
+
+async function requirePosition(idOrSymbol: string) {
+  const position = await findPosition(idOrSymbol, false);
+  if (!position) throw new Error(`Position ${idOrSymbol} not found`);
   return position;
 }

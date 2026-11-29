@@ -51,6 +51,7 @@ export const dividendSchema = z.object({
 });
 
 export const positionSchema = z.object({
+  id: z.string().trim().min(1).optional(),
   symbol: z.string().trim().min(1),
   sector: z.string().optional(),
   status: status.optional(),

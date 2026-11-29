@@ -30,7 +30,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sy
     return jsonResponse(updated, request);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("Record to update not found")) {
+    if (msg.includes("already has an active position") || msg.includes("Unique constraint")) {
+      return jsonResponse({ error: msg }, request, { status: 409 });
+    }
+    if (msg.includes("not found") || msg.includes("Record to update not found")) {
       return notFoundResponse(request);
     }
     console.error(`[PATCH /api/positions/${symbol}/archive]`, error);

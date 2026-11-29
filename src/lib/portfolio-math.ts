@@ -12,6 +12,8 @@ export type PortfolioSummary = {
   };
 };
 
+const PRICE_UNIT_VND = 1000;
+
 function qtyOf(value: number | null | undefined): number {
   return value && value > 0 ? value : 0;
 }
@@ -22,20 +24,20 @@ function summarizePosition(position: BrokerPositionJson, mark: number | undefine
   for (const lot of position.buys ?? []) {
     const q = qtyOf(lot.quantity);
     boughtQty += q;
-    cost += q * lot.price;
+    cost += q * lot.price * PRICE_UNIT_VND;
   }
   let soldQty = 0;
   let proceeds = 0;
   for (const sell of position.sells ?? []) {
     const q = qtyOf(sell.quantity);
     soldQty += q;
-    proceeds += q * sell.price - (sell.fee ?? 0) - (sell.tax ?? 0);
+    proceeds += q * sell.price * PRICE_UNIT_VND - (sell.fee ?? 0) - (sell.tax ?? 0);
   }
   const avg = boughtQty > 0 ? cost / boughtQty : 0;
   const openQty = Math.max(0, boughtQty - soldQty);
   const realized = proceeds - avg * Math.min(soldQty, boughtQty);
   const costOpen = avg * openQty;
-  const priced = mark != null && Number.isFinite(mark) ? mark * openQty : costOpen;
+  const priced = mark != null && Number.isFinite(mark) ? mark * PRICE_UNIT_VND * openQty : costOpen;
   let dividendIncome = 0;
   for (const dividend of position.dividends ?? []) {
     dividendIncome += dividend.amountPerShare * dividend.quantity;

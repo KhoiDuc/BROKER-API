@@ -7,3 +7,20 @@ export async function fetchLastPrice(symbol: string): Promise<number | null> {
   const close = json.data?.[0]?.close;
   return typeof close === "number" && Number.isFinite(close) ? close : null;
 }
+
+/** Fetch latest closes for a list of symbols (best-effort, swallows individual errors). */
+export async function fetchLatestMarks(symbols: string[]): Promise<Record<string, number>> {
+  const unique = [...new Set(symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))];
+  const marks: Record<string, number> = {};
+  await Promise.all(
+    unique.map(async (symbol) => {
+      try {
+        const price = await fetchLastPrice(symbol);
+        if (price != null && price > 0) marks[symbol] = price;
+      } catch {
+        // Best-effort quote fetch for snapshots.
+      }
+    }),
+  );
+  return marks;
+}

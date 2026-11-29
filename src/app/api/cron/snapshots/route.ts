@@ -4,6 +4,7 @@ import { jsonResponse, serverErrorResponse } from "@/lib/guard";
 import { summarizePortfolio } from "@/lib/portfolio-math";
 import { getPortfolio } from "@/lib/portfolio-service";
 import { prisma } from "@/lib/prisma";
+import { fetchLatestMarks } from "@/lib/quotes";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -12,7 +13,9 @@ export async function GET(request: Request) {
   const denied = requireCron(request);
   if (denied) return denied;
   try {
-    const summary = summarizePortfolio(await getPortfolio());
+    const portfolio = await getPortfolio();
+    const marks = await fetchLatestMarks(portfolio.positions.map((p) => p.symbol));
+    const summary = summarizePortfolio(portfolio, marks);
     const row = await prisma.portfolioSnapshot.create({
       data: {
         nav: summary.nav,

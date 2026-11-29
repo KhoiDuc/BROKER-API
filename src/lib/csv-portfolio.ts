@@ -212,3 +212,44 @@ export function diffCsvImport(current: BrokerPortfolioJson, rows: CsvImportRow[]
   });
   return { added, removed, unchanged, details, rowCount: rows.length, previewHash: previewHash(rows) };
 }
+
+/**
+ * Merge CSV-imported positions with existing portfolio metadata (notes, SL/TP, tags, entry zones, payDate)
+ * so applying a CSV import does not wipe fields that CSV does not represent.
+ */
+export function mergeCsvPortfolio(current: BrokerPortfolioJson, imported: BrokerPortfolioJson): BrokerPortfolioJson {
+  const existingOpen = new Map((current.positions ?? []).map((p) => [p.symbol.toUpperCase(), p]));
+  const existingClosed = new Map((current.closedPositions ?? []).map((p) => [p.symbol.toUpperCase(), p]));
+
+  const mergeOne = (pos: BrokerPositionJson, prev: BrokerPositionJson | undefined): BrokerPositionJson => {
+    if (!prev) return pos;
+    return {
+      ...pos,
+      id: prev.id,
+      stopLoss: prev.stopLoss ?? null,
+      stopLossMode: prev.stopLossMode ?? null,
+      stopLossInput: prev.stopLossInput ?? null,
+      targetPrice: prev.targetPrice ?? null,
+      targetPriceMode: prev.targetPriceMode ?? null,
+      targetPriceInput: prev.targetPriceInput ?? null,
+      weightPct: prev.weightPct ?? null,
+      entryLow: prev.entryLow ?? null,
+      entryHigh: prev.entryHigh ?? null,
+      tags: prev.tags ?? [],
+      notes: prev.notes ?? [],
+      recommendationText: pos.recommendationText ?? prev.recommendationText ?? null,
+    };
+  };
+
+  return {
+    updatedAt: imported.updatedAt,
+    positions: (imported.positions ?? []).map((p) => {
+      const key = p.symbol.toUpperCase();
+      return mergeOne(p, existingOpen.get(key) ?? existingClosed.get(key));
+    }),
+    closedPositions: (imported.closedPositions ?? []).map((p) => {
+      const key = p.symbol.toUpperCase();
+      return mergeOne(p, existingClosed.get(key) ?? existingOpen.get(key));
+    }),
+  };
+}

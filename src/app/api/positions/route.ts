@@ -1,5 +1,4 @@
 import {
-  badRequestResponse,
   corsPreflightResponse,
   jsonResponse,
   requireAuth,
@@ -30,8 +29,8 @@ export async function POST(request: Request) {
     return jsonResponse(saved, request);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("Unique constraint")) {
-      return badRequestResponse(`Position ${body.symbol} already exists`, request);
+    if (msg.includes("Unique constraint") || msg.includes("already has an active position")) {
+      return jsonResponse({ error: `Position ${body.symbol} already has an active position` }, request, { status: 409 });
     }
     console.error("[POST /api/positions]", error);
     return serverErrorResponse(msg, request);

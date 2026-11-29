@@ -54,6 +54,7 @@ export interface BrokerDividendJson {
 }
 
 export interface BrokerPositionJson {
+  id?: string;
   symbol: string;
   sector?: string;
   status: PositionStatus;

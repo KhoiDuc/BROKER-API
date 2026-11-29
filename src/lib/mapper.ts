@@ -93,6 +93,7 @@ export function mapDividend(dividend: Dividend): BrokerDividendJson {
 
 export function mapPosition(position: PositionWithChildren): BrokerPositionJson {
   return {
+    id: position.id,
     symbol: position.symbol,
     sector: position.sector,
     status: position.status as PositionStatus,
@@ -147,6 +148,7 @@ export function ensureId(id: string | undefined, prefix: string): string {
 }
 
 export type PositionUpsertInput = {
+  id?: string;
   symbol: string;
   sector: string;
   status: DbPositionStatus;
@@ -215,6 +217,7 @@ export function fromBrokerPortfolio(portfolio: BrokerPortfolioJson): PositionUps
 export function toPositionUpsert(position: BrokerPositionJson, isArchived: boolean): PositionUpsertInput {
   const symbol = normalizeSymbol(position.symbol);
   return {
+    ...(position.id?.trim() ? { id: position.id.trim() } : {}),
     symbol,
     sector: position.sector?.trim() ?? "",
     status: (position.status ?? "ChuaQuyet") as DbPositionStatus,

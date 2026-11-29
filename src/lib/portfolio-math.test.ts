@@ -20,11 +20,12 @@ const portfolio: BrokerPortfolioJson = {
 };
 
 describe("portfolio math and csv", () => {
-  it("computes realized pnl and dividends", () => {
+  it("computes realized pnl and dividends in VND", () => {
     const summary = summarizePortfolio(portfolio, { VNM: 80 });
-    expect(summary.realizedPnl).toBeCloseTo(70 * 40 - 10 - 5 - 60 * 40);
+    expect(summary.realizedPnl).toBeCloseTo((70 - 60) * 40 * 1000 - 10 - 5);
     expect(summary.dividendIncome).toBe(60);
-    expect(summary.unrealizedPnl).toBeCloseTo(80 * 60 - 60 * 60);
+    expect(summary.unrealizedPnl).toBeCloseTo((80 - 60) * 60 * 1000);
+    expect(summary.nav).toBeCloseTo(80 * 60 * 1000 + 60);
   });
 
   it("round-trips csv symbols", () => {

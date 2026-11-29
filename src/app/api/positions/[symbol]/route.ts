@@ -43,7 +43,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ symb
   if (!parsed.ok) return parsed.response;
 
   try {
-    const updated = await updatePositionFull(symbol, { ...parsed.data, symbol } as BrokerPositionJson);
+    const updated = await updatePositionFull(symbol, parsed.data as BrokerPositionJson);
     return jsonResponse(updated, request);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);

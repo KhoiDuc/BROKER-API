@@ -1,5 +1,5 @@
 import { badRequestResponse, corsPreflightResponse, jsonResponse, requireAuth, serverErrorResponse } from "@/lib/guard";
-import { diffCsvImport, parsePortfolioCsv, previewHash, rowsToPortfolio } from "@/lib/csv-portfolio";
+import { diffCsvImport, mergeCsvPortfolio, parsePortfolioCsv, previewHash, rowsToPortfolio } from "@/lib/csv-portfolio";
 import { getPortfolio, savePortfolio } from "@/lib/portfolio-service";
 
 export const runtime = "nodejs";
@@ -17,14 +17,15 @@ export async function POST(request: Request) {
   if (!text.trim()) return badRequestResponse("CSV body is empty", request);
   try {
     const rows = parsePortfolioCsv(text);
-    const diff = diffCsvImport(await getPortfolio(), rows);
+    const current = await getPortfolio();
+    const diff = diffCsvImport(current, rows);
     const hash = previewHash(rows);
     if (dryRun) return jsonResponse({ dryRun: true, diff, previewHash: hash, rows: rows.slice(0, 50) }, request);
     const sent = new URL(request.url).searchParams.get("previewHash");
     if (!sent || sent !== hash) {
       return badRequestResponse("Bản xem trước đã cũ. Xem lại diff trước khi ghi.", request);
     }
-    await savePortfolio(rowsToPortfolio(rows));
+    await savePortfolio(mergeCsvPortfolio(current, rowsToPortfolio(rows)));
     return jsonResponse({ dryRun: false, applied: true, previewHash: hash, diff }, request);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Import failed";
